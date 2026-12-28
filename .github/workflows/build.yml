@@ -15,6 +15,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y live-build debootstrap squashfs-tools xorriso wget debian-archive-keyring
 
+      - name: Patch live-build Contents-amd64 404 Bug
+        run: |
+          sudo sed -i 's|wget ${WGET_OPTIONS} "${LB_PARENT_MIRROR_CHROOT}/dists/${LB_PARENT_DISTRIBUTION}/Contents-${LB_ARCHITECTURES}.gz"|true|g' /usr/lib/live/build/chroot_linux-image || true
+          sudo sed -i 's|zgrep|grep|g' /usr/lib/live/build/chroot_linux-image || true
+
       - name: Configure Debian Bookworm (64-bit)
         run: |
           mkdir -p ~/chromeos-build && cd ~/chromeos-build
@@ -27,16 +32,21 @@ jobs:
             --mirror-chroot "$DEB_MIRROR" \
             --mirror-binary "$DEB_MIRROR" \
             --security false \
+            --linux-flavours "amd64" \
             --archive-areas "main contrib non-free non-free-firmware" \
             --debian-installer none \
             --iso-application "ChromeOS Gaming Edition" \
             --iso-volume "CHROME_GAME_OS" \
             --bootappend-live "boot=live components quiet splash"
 
-      - name: Add Packages (XFCE, Chrome, Wine, ZRAM, Drivers)
+      - name: Add Packages (Kernel, Live-Boot, XFCE, Chrome, Wine, ZRAM)
         run: |
           mkdir -p ~/chromeos-build/config/package-lists
           cat << 'EOF' > ~/chromeos-build/config/package-lists/custom.list.chroot
+          linux-image-amd64
+          live-boot
+          live-config
+          live-config-systemd
           xorg
           xfce4
           xfce4-whiskermenu-plugin
