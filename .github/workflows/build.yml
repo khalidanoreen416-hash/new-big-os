@@ -6,47 +6,31 @@ on:
 jobs:
   build-iso:
     runs-on: ubuntu-latest
+    container:
+      image: debian:bookworm
+      options: --privileged
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Install Live-Build Tools & Keyring
+      - name: Install Build Dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y live-build debootstrap squashfs-tools xorriso wget debian-archive-keyring
+          apt-get update
+          apt-get install -y live-build debootstrap squashfs-tools xorriso isolinux syslinux-efi grub-pc-bin grub-efi-amd64-bin mtools dosfstools
 
-      - name: Patch live-build Contents-amd64 404 Bug
+      - name: Configure Debian Bookworm Live-Build
         run: |
-          sudo sed -i 's|wget ${WGET_OPTIONS} "${LB_PARENT_MIRROR_CHROOT}/dists/${LB_PARENT_DISTRIBUTION}/Contents-${LB_ARCHITECTURES}.gz"|true|g' /usr/lib/live/build/chroot_linux-image || true
-          sudo sed -i 's|zgrep|grep|g' /usr/lib/live/build/chroot_linux-image || true
-
-      - name: Configure Debian Bookworm (64-bit)
-        run: |
-          mkdir -p ~/chromeos-build && cd ~/chromeos-build
-          DEB_MIRROR=$(printf "http://%s/%s" "deb.debian.org" "debian")
+          mkdir -p /build && cd /build
           lb config \
-            --mode debian \
             --distribution bookworm \
             --architecture amd64 \
-            --mirror-bootstrap "$DEB_MIRROR" \
-            --mirror-chroot "$DEB_MIRROR" \
-            --mirror-binary "$DEB_MIRROR" \
-            --security false \
-            --linux-flavours "amd64" \
             --archive-areas "main contrib non-free non-free-firmware" \
             --debian-installer none \
             --iso-application "ChromeOS Gaming Edition" \
             --iso-volume "CHROME_GAME_OS" \
             --bootappend-live "boot=live components quiet splash"
 
-      - name: Add Packages (Kernel, Live-Boot, XFCE, Chrome, Wine, ZRAM)
+      - name: Add Packages (XFCE, Chrome, Wine, ZRAM, Drivers)
         run: |
-          mkdir -p ~/chromeos-build/config/package-lists
-          cat << 'EOF' > ~/chromeos-build/config/package-lists/custom.list.chroot
-          linux-image-amd64
-          live-boot
-          live-config
-          live-config-systemd
+          mkdir -p /build/config/package-lists
+          cat << 'EOF' > /build/config/package-lists/custom.list.chroot
           xorg
           xfce4
           xfce4-whiskermenu-plugin
@@ -71,8 +55,8 @@ jobs:
 
       - name: Configure ChromeOS UI, ZRAM & Auto-Login
         run: |
-          mkdir -p ~/chromeos-build/config/includes.chroot/etc/lightdm
-          cat << 'EOF' > ~/chromeos-build/config/includes.chroot/etc/lightdm/lightdm.conf
+          mkdir -p /build/config/includes.chroot/etc/lightdm
+          cat << 'EOF' > /build/config/includes.chroot/etc/lightdm/lightdm.conf
           [Seat:*]
           autologin-user=user
           autologin-user-timeout=0
@@ -80,15 +64,15 @@ jobs:
           EOF
 
           # ZRAM Configuration for 2GB RAM Smoothness
-          mkdir -p ~/chromeos-build/config/includes.chroot/etc/default
-          cat << 'EOF' > ~/chromeos-build/config/includes.chroot/etc/default/zramswap
+          mkdir -p /build/config/includes.chroot/etc/default
+          cat << 'EOF' > /build/config/includes.chroot/etc/default/zramswap
           ALGO=lz4
           PERCENT=60
           EOF
 
           # ChromeOS Style Desktop Theme Setup
-          mkdir -p ~/chromeos-build/config/includes.chroot/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml
-          cat << 'EOF' > ~/chromeos-build/config/includes.chroot/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml
+          mkdir -p /build/config/includes.chroot/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml
+          cat << 'EOF' > /build/config/includes.chroot/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml
           <?xml version="1.0" encoding="UTF-8"?>
           <channel name="xsettings" version="1.0">
             <property name="Net" type="empty">
@@ -99,21 +83,23 @@ jobs:
           EOF
 
           # System Tweaks Hook
-          mkdir -p ~/chromeos-build/config/hooks/live
-          cat << 'EOF' > ~/chromeos-build/config/hooks/live/01-setup.hook.chroot
+          mkdir -p /build/config/hooks/live
+          cat << 'EOF' > /build/config/hooks/live/01-setup.hook.chroot
           #!/bin/bash
           systemctl enable zramswap || true
           update-alternatives --set x-www-browser /usr/bin/chromium || true
           EOF
-          chmod +x ~/chromeos-build/config/hooks/live/01-setup.hook.chroot
+          chmod +x /build/config/hooks/live/01-setup.hook.chroot
 
       - name: Build the ISO Image
         run: |
-          cd ~/chromeos-build
-          sudo lb build
+          cd /build
+          lb build
+          mkdir -p "${GITHUB_WORKSPACE}/output"
+          cp /build/*.iso "${GITHUB_WORKSPACE}/output/"
 
       - name: Upload ISO Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ChromeOS-Gaming-2GB-ISO
-          path: ~/chromeos-build/*.iso
+          path: output/*.iso
