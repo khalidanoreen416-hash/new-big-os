@@ -10,17 +10,23 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Install Live-Build Tools
+      - name: Install Live-Build Tools & Debian Keyring
         run: |
           sudo apt-get update
-          sudo apt-get install -y live-build debootstrap squashfs-tools xorriso wget
+          sudo apt-get install -y live-build debootstrap squashfs-tools xorriso wget debian-archive-keyring
 
       - name: Configure Debian Bookworm (64-bit)
         run: |
           mkdir -p ~/chromeos-build && cd ~/chromeos-build
           lb config \
+            --mode debian \
             --distribution bookworm \
             --architecture amd64 \
+            --mirror-bootstrap "http://debian.org" \
+            --mirror-chroot "http://debian.org" \
+            --mirror-chroot-security "http://debian.org" \
+            --mirror-binary "http://debian.org" \
+            --mirror-binary-security "http://debian.org" \
             --archive-areas "main contrib non-free non-free-firmware" \
             --debian-installer none \
             --iso-application "ChromeOS Gaming Edition" \
@@ -70,7 +76,7 @@ jobs:
           PERCENT=60
           EOF
 
-          # ChromeOS Style Desktop & Bottom Shelf Setup
+          # ChromeOS Style Desktop Theme Setup
           mkdir -p ~/chromeos-build/config/includes.chroot/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml
           cat << 'EOF' > ~/chromeos-build/config/includes.chroot/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml
           <?xml version="1.0" encoding="UTF-8"?>
@@ -82,7 +88,7 @@ jobs:
           </channel>
           EOF
 
-          # Boot Splash Screen Customization
+          # System Tweaks Hook
           mkdir -p ~/chromeos-build/config/hooks/live
           cat << 'EOF' > ~/chromeos-build/config/hooks/live/01-setup.hook.chroot
           #!/bin/bash
