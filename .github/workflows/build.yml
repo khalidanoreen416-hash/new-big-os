@@ -1,0 +1,103 @@
+name: Build ChromeOS-Style Gaming ISO
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Live-Build Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y live-build debootstrap squashfs-tools xorriso wget
+
+      - name: Configure Debian Bookworm (64-bit)
+        run: |
+          mkdir -p ~/chromeos-build && cd ~/chromeos-build
+          lb config \
+            --distribution bookworm \
+            --architecture amd64 \
+            --archive-areas "main contrib non-free non-free-firmware" \
+            --debian-installer none \
+            --iso-application "ChromeOS Gaming Edition" \
+            --iso-volume "CHROME_GAME_OS" \
+            --bootappend-live "boot=live components quiet splash"
+
+      - name: Add Packages (XFCE, Chrome, Wine, ZRAM, Drivers)
+        run: |
+          mkdir -p ~/chromeos-build/config/package-lists
+          cat << 'EOF' > ~/chromeos-build/config/package-lists/custom.list.chroot
+          xorg
+          xfce4
+          xfce4-whiskermenu-plugin
+          lightdm
+          lightdm-gtk-greeter
+          chromium
+          wine
+          wine64
+          winetricks
+          zram-tools
+          mesa-utils
+          libgl1-mesa-dri
+          xserver-xorg-video-intel
+          network-manager-gnome
+          pulseaudio
+          xfce4-pulseaudio-plugin
+          thunar-archive-plugin
+          file-roller
+          papirus-icon-theme
+          arc-theme
+          EOF
+
+      - name: Configure ChromeOS UI, ZRAM & Auto-Login
+        run: |
+          mkdir -p ~/chromeos-build/config/includes.chroot/etc/lightdm
+          cat << 'EOF' > ~/chromeos-build/config/includes.chroot/etc/lightdm/lightdm.conf
+          [Seat:*]
+          autologin-user=user
+          autologin-user-timeout=0
+          user-session=xfce
+          EOF
+
+          # ZRAM Configuration for 2GB RAM Smoothness
+          mkdir -p ~/chromeos-build/config/includes.chroot/etc/default
+          cat << 'EOF' > ~/chromeos-build/config/includes.chroot/etc/default/zramswap
+          ALGO=lz4
+          PERCENT=60
+          EOF
+
+          # ChromeOS Style Desktop & Bottom Shelf Setup
+          mkdir -p ~/chromeos-build/config/includes.chroot/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml
+          cat << 'EOF' > ~/chromeos-build/config/includes.chroot/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xsettings" version="1.0">
+            <property name="Net" type="empty">
+              <property name="ThemeName" type="string" value="Arc-Dark"/>
+              <property name="IconThemeName" type="string" value="Papirus-Dark"/>
+            </property>
+          </channel>
+          EOF
+
+          # Boot Splash Screen Customization
+          mkdir -p ~/chromeos-build/config/hooks/live
+          cat << 'EOF' > ~/chromeos-build/config/hooks/live/01-setup.hook.chroot
+          #!/bin/bash
+          systemctl enable zramswap
+          update-alternatives --set x-www-browser /usr/bin/chromium
+          EOF
+          chmod +x ~/chromeos-build/config/hooks/live/01-setup.hook.chroot
+
+      - name: Build the ISO Image
+        run: |
+          cd ~/chromeos-build
+          sudo lb build
+
+      - name: Upload ISO Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChromeOS-Gaming-2GB-ISO
+          path: ~/chromeos-build/*.iso
