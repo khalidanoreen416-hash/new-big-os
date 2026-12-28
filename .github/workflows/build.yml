@@ -27,7 +27,6 @@ jobs:
             --mirror-chroot "$DEB_MIRROR" \
             --mirror-binary "$DEB_MIRROR" \
             --security false \
-            --updates false \
             --archive-areas "main contrib non-free non-free-firmware" \
             --debian-installer none \
             --iso-application "ChromeOS Gaming Edition" \
